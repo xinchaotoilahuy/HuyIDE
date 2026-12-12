@@ -1,2 +1,11 @@
 'use strict';
-const fs=require('node:fs');const path=require('node:path');const root=path.resolve(__dirname,'..'), dest=path.join(__dirname,'web');fs.mkdirSync(dest,{recursive:true});for(const name of ['index.html','desktop-downloads.js','desktop-downloads.css'])fs.copyFileSync(path.join(root,name),path.join(dest,name));const config=JSON.parse(fs.readFileSync(path.join(root,'desktop-release.json'),'utf8'));if(process.env.GITHUB_REPOSITORY)config.repository=process.env.GITHUB_REPOSITORY;fs.writeFileSync(path.join(dest,'desktop-release.json'),JSON.stringify(config));console.log('Bundled HuyIDE web source.');
+const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),{repoValid,publicKey}=require('./update-common.cjs');
+const root=path.resolve(__dirname,'..'),dest=path.join(__dirname,'web');fs.mkdirSync(dest,{recursive:true});for(const name of ['index.html','desktop-downloads.js','desktop-downloads.css'])fs.copyFileSync(path.join(root,name),path.join(dest,name));
+const config=JSON.parse(fs.readFileSync(path.join(root,'desktop-release.json'),'utf8'));
+if(repoValid(process.env.GITHUB_REPOSITORY))config.repository=process.env.GITHUB_REPOSITORY;
+if(!repoValid(config.repository)){try{const remote=execFileSync('git',['remote','get-url','origin'],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();const m=remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i);if(repoValid(m?.[1]))config.repository=m[1];}catch{}}
+config.macSigned=process.env.HUYIDE_MAC_SIGNED==='true';config.updatePublicKey=publicKey(process.env.HUYIDE_UPDATE_SIGN_KEY||'');
+fs.writeFileSync(path.join(dest,'desktop-release.json'),JSON.stringify(config));
+// electron-updater reads this to resolve the cache directory; actual feed is pinned in main.
+fs.writeFileSync(path.join(__dirname,'app-update.yml'),JSON.stringify({provider:'generic',url:repoValid(config.repository)?`https://github.com/${config.repository}/releases/latest/download/`:'https://github.com/',updaterCacheDirName:'huyide-desktop-updater'}));
+console.log('Bundled HuyIDE web source.');

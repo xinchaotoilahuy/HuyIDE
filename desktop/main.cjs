@@ -1,12 +1,12 @@
 'use strict';
-const {app,BrowserWindow,Menu,protocol,session,shell,dialog}=require('electron');
+const {app,BrowserWindow,Menu,protocol,session,shell,dialog,ipcMain,net}=require('electron');
 const fs=require('node:fs/promises');const path=require('node:path');const os=require('node:os');
 const {ENTRY,localFile,trustedOrigin,externalAllowed,frameAllowed}=require('./security.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'huyide',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,codeCache:true}}]);
 app.setName('HuyIDE');
 const smoke=process.argv.includes('--smoke-test');
 if(smoke){app.setPath('userData',require('node:fs').mkdtempSync(path.join(os.tmpdir(),'huyide-smoke-')));}
-let win=null, closing=false, approved=false, quitting=false,lastExternal=0;
+let win=null, closing=false, approved=false, quitting=false,lastExternal=0, updates=null, updateInstalling=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function deadline(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout')),ms)})]).finally(()=>clearTimeout(timer));}
 function openExternal(url){if(!externalAllowed(url)||Date.now()-lastExternal<1000)return;lastExternal=Date.now();shell.openExternal(url).catch(()=>{});}
@@ -21,7 +21,7 @@ async function setup(){
 async function flushWindow(w){return deadline(w.webContents.executeJavaScript(`(async()=>{const f=document.querySelector('#ide');if(!f)return true;f.inert=true;try{const x=f.contentWindow;if(!x.HuyAccountWorkspace)throw Error('IDE chưa sẵn sàng');await x.HuyAccountWorkspace.saveLocal();await x.HuyStorage.flush();return !x.HuyStorage.isDirty();}catch(e){try{f.contentWindow.HuyStorage.journal();}catch{}throw e;}finally{f.inert=false;}})()`),10000);}
 function createWindow(){
   approved=false;closing=false;
-  const w=new BrowserWindow({title:'HuyIDE',width:1440,height:900,minWidth:760,minHeight:500,show:false,backgroundColor:'#242630',icon:path.join(__dirname,'icon.png'),webPreferences:{nodeIntegration:false,nodeIntegrationInWorker:false,nodeIntegrationInSubFrames:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,devTools:!app.isPackaged}});win=w;
+  const w=new BrowserWindow({title:'HuyIDE',width:1440,height:900,minWidth:760,minHeight:500,show:false,backgroundColor:'#242630',icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,nodeIntegrationInWorker:false,nodeIntegrationInSubFrames:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,devTools:!app.isPackaged}});win=w;
   w.webContents.setWindowOpenHandler(({url})=>{openExternal(url);return {action:'deny'};});
   w.webContents.on('will-frame-navigate',details=>{if(details.isMainFrame?details.url!==ENTRY:!frameAllowed(details.url)){details.preventDefault();if(details.isMainFrame)openExternal(details.url);}});
   w.webContents.on('will-navigate',details=>{if(details.url!==ENTRY){details.preventDefault();openExternal(details.url);}});
@@ -30,7 +30,7 @@ function createWindow(){
   w.webContents.on('will-attach-webview',e=>e.preventDefault());
   w.once('ready-to-show',()=>{if(!smoke)w.show();});
   w.on('close',event=>{if(approved)return;event.preventDefault();if(closing)return;closing=true;(async()=>{let ok=false;try{ok=await flushWindow(w);}catch{}if(!ok){const result=await dialog.showMessageBox(w,{type:'warning',title:'HuyIDE',message:'Chưa xác nhận lưu dữ liệu cục bộ.',detail:'Quay lại IDE và xuất dự án JSON trước khi đóng để tránh mất dữ liệu.',buttons:['Quay lại','Vẫn đóng'],defaultId:0,cancelId:0,noLink:true});if(result.response!==1){closing=false;quitting=false;return;}}approved=true;w.close();})().catch(()=>{closing=false;});});
-  w.on('closed',()=>{if(win===w)win=null;if(quitting)app.quit();});
+  w.on('closed',()=>{if(win===w)win=null;if(quitting&&!updateInstalling)app.quit();});
   return w;
 }
 function menu(){const edit={label:'Chỉnh sửa',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]};const items=[...(process.platform==='darwin'?[{role:'appMenu'}]:[]),{label:'HuyIDE',submenu:[{label:'Tải / Kiểm tra bản mới',click:()=>win?.webContents.executeJavaScript('window.HuyDesktopDownloads?.open()').catch(()=>{})},{type:'separator'},{role:process.platform==='darwin'?'close':'quit'}]},edit,{label:'Cửa sổ',submenu:[{role:'minimize'},{role:'togglefullscreen'},{role:'zoom'}]}];Menu.setApplicationMenu(Menu.buildFromTemplate(items));}
@@ -39,5 +39,10 @@ async function runSmoke(w){const exec=js=>w.webContents.executeJavaScript(js);aw
 if(!smoke&&!app.requestSingleInstanceLock()){app.quit();}else{
 app.on('before-quit',event=>{if(win&&!approved){event.preventDefault();quitting=true;win.close();}});
 app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus();}});
-app.whenReady().then(async()=>{await setup();menu();const w=createWindow();await w.loadURL(ENTRY);if(smoke){await runSmoke(w);app.exit(0);}}).catch(e=>{console.error(e);if(!smoke)dialog.showErrorBox('HuyIDE','Không mở được ứng dụng. '+e.message);app.exit(1);});
+app.whenReady().then(async()=>{await setup();menu();const w=createWindow();
+const config=JSON.parse(await fs.readFile(path.join(__dirname,'web','desktop-release.json'),'utf8'));
+updates=require('./updates.cjs').createUpdates({app,net,shell,dialog,ipcMain,getWindow:()=>win,config,
+ flushForInstall:async w=>{await w.webContents.executeJavaScript('document.documentElement.inert=true');try{return await flushWindow(w);}catch{return false;}},
+ allowQuit:()=>{approved=true;updateInstalling=true;},resetQuit:()=>{approved=false;updateInstalling=false;win?.webContents.executeJavaScript('document.documentElement.inert=false').catch(()=>{});}});
+await w.loadURL(ENTRY);if(smoke){await runSmoke(w);app.exit(0);}else if(app.isPackaged){const auto=async()=>{const s=await updates.check();if(s.phase==='available'&&!s.manual)await updates.download();};setTimeout(auto,12000).unref();setInterval(auto,6*60*60*1000).unref();}}).catch(e=>{console.error(e);if(!smoke)dialog.showErrorBox('HuyIDE','Không mở được ứng dụng. '+e.message);app.exit(1);});
 app.on('activate',()=>{if(!win){const w=createWindow();w.loadURL(ENTRY).catch(console.error);}});app.on('window-all-closed',()=>{if(process.platform!=='darwin'||smoke)app.quit();});}

@@ -1,8 +1,0 @@
-HuyIDE V5 Desktop source verification
-PASS: all existing V4 backend (mock), local (mock), and SW (mock) tests via npm test.
-PASS: desktop protocol allowlist, denied paths/URLs, 8 target release matching, asset validation and renderer isolation configuration checks.
-PASS: 19 inline JS scripts and new JS/CJS syntax, YAML parsed, staging copy.
-PASS: Code.gs, Bcrypt.gs, appsscript.json, sw.js byte-identical to V4.
-BLOCKED: npm registry DNS EAI_AGAIN; Electron and electron-builder could not be installed.
-NOT RUN: real Electron smoke, packaging on any target, GitHub Actions, actual API CORS, signed installers, full runtime/AI tests, LIVE.
-No installer binaries are included. Public repository archive omits backend. See README_DESKTOP.md.
