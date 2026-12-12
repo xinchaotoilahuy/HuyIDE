@@ -1,6 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process'),{repoValid,publicKey}=require('./update-common.cjs');
-const root=path.resolve(__dirname,'..'),dest=path.join(__dirname,'web');fs.mkdirSync(dest,{recursive:true});for(const name of ['index.html','desktop-downloads.js','desktop-downloads.css'])fs.copyFileSync(path.join(root,name),path.join(dest,name));
+const root=path.resolve(__dirname,'..'),dest=path.join(__dirname,'web');fs.mkdirSync(dest,{recursive:true});for(const name of ['index.html','desktop-downloads.js'])fs.copyFileSync(path.join(root,name),path.join(dest,name));
+// Include existing AI bundles from the repository without requiring duplicate uploads.
+for(const name of ['local-model-objectivec-0.1.52-native-llama-bundle.jar','local-model-python-v2-0.1.198-native-llama-bundle.jar']){const src=path.join(root,name),out=path.join(dest,name);if(fs.existsSync(src)){if(fs.statSync(src).size<1024)throw Error('Invalid AI bundle '+name);fs.copyFileSync(src,out);}else fs.rmSync(out,{force:true});}
 const config=JSON.parse(fs.readFileSync(path.join(root,'desktop-release.json'),'utf8'));
 if(repoValid(process.env.GITHUB_REPOSITORY))config.repository=process.env.GITHUB_REPOSITORY;
 if(!repoValid(config.repository)){try{const remote=execFileSync('git',['remote','get-url','origin'],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();const m=remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i);if(repoValid(m?.[1]))config.repository=m[1];}catch{}}

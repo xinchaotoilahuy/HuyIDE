@@ -37,7 +37,7 @@ async function release(){
  if(cached&&Date.now()-checkedAt<120000)return cached;if(pending)return pending;
  pending=(async()=>{
   let repo='';try{const cfg=await fetchJSON('./desktop-release.json',2500);if(repoValid(cfg.repository))repo=cfg.repository;}catch{}
-  repo=repo||inferRepo(location);if(!repoValid(repo))throw releaseError('Chưa cấu hình GitHub: điền OWNER/REPO trong desktop-release.json.');
+  repo=repo||inferRepo(location)||(location.hostname.toLowerCase()==='huyide.pntr.dev'?'xinchaotoilahuy/HuyIDE':'');if(!repoValid(repo))throw releaseError('Chưa cấu hình GitHub: điền OWNER/REPO trong desktop-release.json.');
   const api='https://api.github.com/repos/'+repo;let rel;
   try{rel=await fetchJSON(api+'/releases/latest');}catch(e){
    if(e.status===404){

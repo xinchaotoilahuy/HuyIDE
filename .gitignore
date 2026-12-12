@@ -1,0 +1,13 @@
+node_modules/
+dist/
+desktop/web/
+*.log
+.DS_Store
+# Keep private backend in the local project; not needed to distribute the desktop.
+Code.gs
+Bcrypt.gs
+appsscript.json
+test_backend.cjs
+desktop/app-update.yml
+desktop/build-config.json
+*.private.pem
