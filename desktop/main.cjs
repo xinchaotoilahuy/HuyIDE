@@ -6,9 +6,10 @@ protocol.registerSchemesAsPrivileged([{scheme:'huyide',privileges:{standard:true
 app.setName('HuyIDE');
 const smoke=process.argv.includes('--smoke-test');
 const smokeLog=process.env.HUYIDE_SMOKE_LOG;
+const packagedSmoke=smoke&&app.isPackaged;
 function trace(message){const line=new Date().toISOString()+' '+message;console.log(line);if(smoke&&smokeLog)try{disk.appendFileSync(smokeLog,line+'\n');}catch{}}
 let smokeTimer;
-if(smoke){const profile=disk.mkdtempSync(path.join(os.tmpdir(),'huyide-smoke-'));app.setPath('userData',profile);app.setPath('sessionData',profile);trace('BOOT '+process.platform+' '+process.arch+' Electron '+process.versions.electron);smokeTimer=setTimeout(()=>{trace('FAIL: global smoke timeout');app.exit(1);},300000);}
+if(smoke){const profile=disk.mkdtempSync(path.join(os.tmpdir(),'huyide-smoke-'));app.setPath('userData',profile);app.setPath('sessionData',profile);trace('BOOT '+process.platform+' '+process.arch+' Electron '+process.versions.electron);smokeTimer=setTimeout(()=>{trace('FAIL: global smoke timeout');app.exit(1);},650000);}
 
 let win=null, closing=false, approved=false, quitting=false,lastExternal=0, updates=null, updateInstalling=false;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -16,6 +17,7 @@ function deadline(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=
 function openExternal(url){if(!externalAllowed(url)||Date.now()-lastExternal<1000)return;lastExternal=Date.now();shell.openExternal(url).catch(()=>{});}
 async function setup(){
   const ses=session.defaultSession;
+  if(packagedSmoke)ses.webRequest.onBeforeRequest({urls:["http://*/*","https://*/*"]},(_details,callback)=>callback({cancel:true}));
   ses.protocol.handle('huyide',async req=>{const f=localFile(req.url,req.method);if(!f)return new Response('Not found',{status:404});try{const file=path.join(__dirname,'web',f.name),stat=await fs.stat(file);if(!stat.isFile())throw Error('Not a file');const headers={'Content-Type':f.mime,'Content-Length':String(stat.size),'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cache-Control':'no-store'};return new Response(f.name.endsWith('.jar')?Readable.toWeb(disk.createReadStream(file)):await fs.readFile(file),{headers});}catch(e){if(smoke)trace('Resource error: '+f.name+' '+e.message);return new Response('Missing bundled resource',{status:404});}});
   const can=(permission,origin)=>['clipboard-read','clipboard-sanitized-write'].includes(permission)&&trustedOrigin(origin);
   ses.setPermissionCheckHandler((wc,permission,origin)=>!!wc&&can(permission,origin));
@@ -50,6 +52,19 @@ async function runSmoke(w){
  await stage('Close guest workspace cleanly before reload',async()=>{if(!await flushWindow(w))throw Error('Flush failed before reload');await exec(`(async()=>{await window.HuyHost.exit(false);if(document.querySelector('#ide')||window.HuyHost.storage())throw Error('Workspace still open');return true;})()`);await ready();});
  await stage('Reload and verify persisted code',async()=>{approved=true;try{await deadline(w.loadURL(ENTRY),45000);}finally{approved=false;}await mount();const v=await exec(`(()=>{const x=document.querySelector('#ide').contentWindow;return {mode:x.HuyStorage.mode,saved:x.HuyAccountWorkspace.snapshot(true).includes('Desktop persistence smoke')};})()`);if(v.mode!=='IndexedDB'||!v.saved)throw Error('Persistence after reload: '+JSON.stringify(v));});
  await stage('IDE Blob Worker and WASM execution',async()=>{const result=await exec(`(async()=>{const x=document.querySelector('#ide').contentWindow;const u=x.URL.createObjectURL(new x.Blob(['postMessage({wasm:WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0])),node:typeof require})'],{type:'text/javascript'}));let w;try{return await new Promise((resolve,reject)=>{w=new x.Worker(u);const t=setTimeout(()=>reject(Error('Worker timeout')),12000);w.onmessage=e=>{clearTimeout(t);resolve(e.data)};w.onerror=e=>{clearTimeout(t);reject(Error(e.message||'Worker error'))};});}finally{w?.terminate();x.URL.revokeObjectURL(u);}})()`);if(!result.wasm||result.node!=='undefined')throw Error('Worker/WASM or isolation failure');});
+ if(packagedSmoke)await stage('Offline bundled C++ and Python AI engines',async()=>{
+  const runModel=async kind=>{
+   // Poll the genuine adapter; do not depend on network or manual imports.
+   const initCode=`(()=>{stopAI();jbMemory.clear();window.__huyModelSmoke={phase:'loading',detail:''};const a=createGGUFAI(${JSON.stringify(kind)});window.__huyModelAdapter=a;a.onmessage=e=>{const d=e.data;if(d.type==='boot')a.postMessage({type:'init'});else if(d.type==='ready')window.__huyModelSmoke={phase:'ready',detail:String(d.engine||'')};else if(d.type==='error')window.__huyModelSmoke={phase:'error',detail:String(d.text)};else if(d.type==='status')window.__huyModelSmoke.detail=String(d.text);};return true;})()`;
+   const frame="document.querySelector('#ide').contentWindow";
+   await exec(`${frame}.eval(${JSON.stringify(initCode)})`);
+   try{
+    await waitFor(w,`['ready','error'].includes(${frame}.__huyModelSmoke?.phase)`,'Offline AI '+kind,150000);
+    const result=await exec(`${frame}.__huyModelSmoke`);if(result.phase!=='ready')throw Error(kind+': '+result.detail);trace('PASS bundled model '+kind+' '+result.detail);
+   }finally{await exec(`${frame}.eval("window.__huyModelAdapter?.terminate();window.__huyModelAdapter=null;jbMemory.clear();true")`);}
+  };
+  await runModel('cpp');await runModel('py');
+ });
  trace('HUYIDE_SMOKE_PASS');
 }
 if(!smoke&&!app.requestSingleInstanceLock()){app.quit();}else{

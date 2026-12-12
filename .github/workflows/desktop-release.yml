@@ -76,7 +76,13 @@ jobs:
               sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 "${missing[@]}"
             fi
           fi
-          electron_bin=$(node -p 'require("electron")')
+          # Electron 45 lazily downloads its binary; require("electron") can print
+          # a status line to stdout. Install explicitly before resolving the executable.
+          node node_modules/electron/install.js
+          electron_dir="$PWD/node_modules/electron"
+          test -s "$electron_dir/path.txt" || { echo 'Electron path.txt missing'; exit 1; }
+          electron_bin="$electron_dir/dist/$(cat "$electron_dir/path.txt")"
+          test -x "$electron_bin" || { echo "Electron executable missing: $electron_bin"; exit 1; }
           sandbox=$(dirname "$electron_bin")/chrome-sandbox
           test -f "$sandbox" || { echo "Missing Chromium sandbox: $sandbox"; exit 1; }
           sudo chown root:root "$sandbox"
