@@ -15,8 +15,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
       - id: version
@@ -31,7 +31,7 @@ jobs:
       matrix:
         include:
           - {runner: windows-2025, os: win, arch: x64, smoke: true}
-          - {runner: windows-2025, os: win, arch: arm64, smoke: false}
+          - {runner: windows-11-arm, os: win, arch: arm64, smoke: true}
           - {runner: macos-15-intel, os: mac, arch: x64, smoke: true}
           - {runner: macos-15, os: mac, arch: arm64, smoke: true}
           - {runner: ubuntu-24.04, os: linux, arch: x64, smoke: true}
@@ -39,17 +39,25 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
+          architecture: ${{ matrix.arch }}
       - name: Set identical automatic release version
         run: npm pkg set version=${{ needs.plan.outputs.version }}
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - name: Verify native runner architecture
+        run: |
+          node -e "if(process.arch!==process.argv[1])throw Error('Wrong runner architecture: '+process.arch)" ${{ matrix.arch }}
       - name: Linux desktop test dependencies
         if: matrix.os == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libfuse2t64
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - name: Desktop smoke on Linux
         if: matrix.os == 'linux' && matrix.smoke
         run: xvfb-run -a npm run smoke
@@ -66,6 +74,22 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.os == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.os == 'mac' && secrets.APPLE_TEAM_ID || '' }}
         run: node desktop/build.cjs ${{ matrix.os }} ${{ matrix.arch }}
+      - name: Smoke packaged Linux app (sandbox enabled)
+        if: matrix.os == 'linux'
+        run: |
+          find dist -type f -name chrome-sandbox -exec sudo chown root:root {} + -exec sudo chmod 4755 {} +
+          xvfb-run -a npm run smoke:packaged
+      - name: Smoke packaged Windows and macOS app
+        if: matrix.os != 'linux'
+        run: npm run smoke:packaged
+      - name: Upload smoke diagnostics even if build fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.os }}-${{ matrix.arch }}
+          path: smoke-*.log*
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Verify distributables
         run: node desktop/normalize-installers.cjs ${{ matrix.os }} ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
@@ -82,12 +106,12 @@ jobs:
   publish:
     needs: [plan, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
       - uses: actions/download-artifact@v4
@@ -122,5 +146,11 @@ jobs:
           done <<< "$latest"
           # Create as draft, upload all assets, only then expose it to users.
           gh release create "$tag" installers/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HuyIDE $tag" --notes "Automatic desktop release from $GITHUB_SHA. Verify SHA256SUMS.txt; signed macOS updates require Developer ID, unsigned packages may show OS warnings." --draft
+          expected=$(find installers -maxdepth 1 -type f | wc -l | tr -d ' ')
+          uploaded=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[] | select(.state == "uploaded")] | length')
+          if [[ "$uploaded" != "$expected" ]]; then
+            echo "::error::Release draft incomplete ($uploaded/$expected assets); not publishing."
+            exit 1
+          fi
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
