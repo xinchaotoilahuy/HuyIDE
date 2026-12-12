@@ -7,6 +7,8 @@ function matchAsset(asset,repo,tag){if(!asset||typeof asset.name!=='string'||ass
 function findAsset(assets,repo,tag,platform,arch,ext){const os={Windows:'win',macOS:'mac',Linux:'linux'}[platform],version=tag.replace(/^v/,'');const aliases=arch==='x64'?['x64','amd64','x86_64']:['arm64','aarch64'];return assets.find(a=>matchAsset(a,repo,tag)&&aliases.some(x=>a.name.toLowerCase()===`HuyIDE-${version}-${os}-${x}.${ext}`.toLowerCase()));}
 // Resolve platform and architecture conservatively. Legacy macOS user agents say
 // Intel even on Apple Silicon; unknown architectures must be selected explicitly.
+function releaseCandidates(releases){if(!Array.isArray(releases))throw Error('Invalid release list');const parts=r=>r.tag_name.slice(1).split('.').map(Number);return releases.filter(r=>r&&!r.draft&&!r.prerelease&&/^v\d+\.\d+\.\d+$/.test(r.tag_name)&&Array.isArray(r.assets)).sort((a,b)=>{const x=parts(a),y=parts(b);return y[0]-x[0]||y[1]-x[1]||y[2]-x[2];});}
+function findPublished(releases,repo,platform,arch,ext){for(const r of releaseCandidates(releases)){const asset=findAsset(r.assets,repo,r.tag_name,platform,arch,ext);if(asset)return {asset,tag:r.tag_name};}return null;}
 function deviceFrom(info={}){
  const ua=String(info.userAgent||''), legacy=String(info.platform||''), hints=info.hints||{};
  if(hints.mobile||/Android|iPhone|iPad|iPod|CrOS|Windows Phone/i.test(ua)||( /Mac/i.test(legacy)&&info.touchPoints>1))return {platform:'',arch:'',mobile:true};
@@ -23,7 +25,7 @@ function deviceFrom(info={}){
 const targetKey=t=>t.slice(0,3).join(':');
 function defaultTarget(device){return targets.find(t=>t[0]===device.platform&&t[1]===device.arch&&t[2]!== 'deb')||null;}
 function pickTarget(device,key){return key==='auto'?defaultTarget(device):targets.find(t=>targetKey(t)===key)||null;}
-if(typeof module==='object'&&module.exports){module.exports={repoValid,inferRepo,matchAsset,findAsset,targets,deviceFrom,defaultTarget,pickTarget,targetKey};return;}
+if(typeof module==='object'&&module.exports){module.exports={repoValid,inferRepo,matchAsset,findAsset,targets,deviceFrom,defaultTarget,pickTarget,targetKey,releaseCandidates,findPublished};return;}
 async function detect(){
  const n=navigator;let hints={};try{if(n.userAgentData){hints={platform:n.userAgentData.platform,mobile:n.userAgentData.mobile};const hi=await Promise.race([n.userAgentData.getHighEntropyValues(['architecture','bitness','platform']),new Promise(resolve=>setTimeout(()=>resolve({}),800))]);hints={...hints,...hi};}}catch{}
  const info={platform:n.platform,userAgent:n.userAgent,touchPoints:n.maxTouchPoints,hints};let device=deviceFrom(info);
@@ -39,7 +41,7 @@ async function release(){
   let repo='';try{const cfg=await fetchJSON('./desktop-release.json',2500);if(repoValid(cfg.repository))repo=cfg.repository;}catch{}
   repo=repo||inferRepo(location)||(location.hostname.toLowerCase()==='huyide.pntr.dev'?'xinchaotoilahuy/HuyIDE':'');if(!repoValid(repo))throw releaseError('Chưa cấu hình GitHub: điền OWNER/REPO trong desktop-release.json.');
   const api='https://api.github.com/repos/'+repo;let rel;
-  try{rel=await fetchJSON(api+'/releases/latest');}catch(e){
+  try{rel=await fetchJSON(api+'/releases?per_page=100',15000);}catch(e){
    if(e.status===404){
     try{await fetchJSON(api);}catch(check){if(check.status===404)throw releaseError('Không tìm thấy repository công khai '+repo+'. Kiểm tra desktop-release.json và quyền truy cập.',repo);if(check.status===403||check.status===429)throw releaseError('GitHub API đang giới hạn truy cập. Thử lại sau.',repo);throw releaseError('Không kiểm tra được repository '+repo+'. Kiểm tra mạng.',repo);}
     throw releaseError('Repository '+repo+' chưa có Release chính thức. Bộ cài sẽ xuất hiện sau khi GitHub Actions tự động phát hành thành công.',repo);
@@ -47,8 +49,8 @@ async function release(){
    if(e.status===403||e.status===429)throw releaseError('GitHub API đang giới hạn truy cập. Thử lại sau.',repo);
    throw releaseError('Không kết nối được GitHub'+(e.status?' (HTTP '+e.status+')':'')+'. Kiểm tra mạng rồi thử lại.',repo);
   }
-  if(rel.draft||rel.prerelease||!Array.isArray(rel.assets)||typeof rel.tag_name!=='string')throw releaseError('Chưa có phiên bản chính thức của '+repo+'.',repo);
-  cached={repo,tag:rel.tag_name,assets:rel.assets};checkedAt=Date.now();return cached;
+  const releases=releaseCandidates(rel);if(!releases.length)throw releaseError('Repository '+repo+' chưa có Release chính thức. Các bộ cài đã vượt kiểm thử sẽ được phát hành tự động.',repo);
+  cached={repo,releases};checkedAt=Date.now();return cached;
  })().finally(()=>{pending=null;});return pending;
 }
 const bindings=new WeakMap();
@@ -64,8 +66,8 @@ function bindSettings(doc){if(bindings.has(doc))return;const group=doc.getElemen
  }
  function render(){asset=null;button.disabled=false;button.textContent=native?'Tải phiên bản mới':'Tải HuyIDE';if(loading){button.disabled=true;status.textContent='Đang kiểm tra bộ cài…';return;}if(failed){button.textContent='Thử lại';status.textContent=errorMessage||'Không kiểm tra được bộ cài. Thử lại.';return;}if(!device||!rel){button.disabled=true;return;}
  const t=pickTarget(device,select.value);if(!t){button.disabled=true;status.textContent=device.mobile?'Thiết bị này không chạy ứng dụng máy tính. Có thể chọn bộ cài cho máy khác.':'Không xác định chắc chắn kiến trúc thiết bị. Chọn phiên bản phù hợp.';return;}
- asset=findAsset(rel.assets,rel.repo,rel.tag,t[0],t[1],t[2]);if(!asset){button.disabled=true;status.textContent='Chưa phát hành bộ cài '+t[3]+'.';return;}
- button.textContent=(native?'Tải bản mới':'Tải HuyIDE')+' · '+t[0]+' '+t[1];const mb=Number(asset.size)/1048576;status.textContent=t[3]+' · '+rel.tag+(Number.isFinite(mb)&&mb>0?' · '+Math.round(mb)+' MB':'');
+ const found=findPublished(rel.releases,rel.repo,t[0],t[1],t[2]);asset=found?.asset||null;if(!asset){button.disabled=true;status.textContent='Chưa phát hành bộ cài '+t[3]+'.';return;}
+ button.textContent=(native?'Tải bản mới':'Tải HuyIDE')+' · '+t[0]+' '+t[1];const mb=Number(asset.size)/1048576;status.textContent=t[3]+' · '+found.tag+(Number.isFinite(mb)&&mb>0?' · '+Math.round(mb)+' MB':'');
  }
  async function refresh(){if(loading)return;loading=true;failed=false;render();try{device=await (devicePromise||(devicePromise=detect()));if(select.options.length===1){for(const t of targets){const o=doc.createElement('option');o.value=targetKey(t);o.textContent=t[3];select.append(o);}const auto=defaultTarget(device);select.options[0].textContent=auto?'Tự động · '+auto[0]+' '+auto[1]:'Tự động · Chưa xác định';}rel=await release();}catch(e){failed=true;errorMessage=e?.message||'Không kiểm tra được bộ cài.';}finally{loading=false;render();}}
  select.addEventListener('change',render);

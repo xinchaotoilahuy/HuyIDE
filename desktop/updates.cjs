@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs/promises'),{createWriteStream}=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{Readable,Transform}=require('node:stream'),{pipeline}=require('node:stream/promises');
-const {repoValid,newer,name,channel,baseURL,verifyIndex,verifyUpdaterInfo}=require('./update-common.cjs');
+const {repoValid,newer,name,channel,baseURL,verifyIndex,verifyUpdaterInfo,releaseCandidates,releaseHas}=require('./update-common.cjs');
 function createUpdates({app,net,shell,dialog,ipcMain,getWindow,flushForInstall,allowQuit,resetQuit,config,platform=process.platform,arch=process.arch,env=process.env,loadUpdater=()=>require('electron-updater')}){
  const current=app.getVersion(),repo=config.repository,os={win32:'win',darwin:'mac',linux:'linux'}[platform];
  const ext=os==='win'?'exe':os==='mac'?'zip':env.APPIMAGE?'AppImage':'deb';
@@ -15,11 +15,13 @@ function createUpdates({app,net,shell,dialog,ipcMain,getWindow,flushForInstall,a
   if(state.phase==='current'&&Date.now()-lastCheck<60000)return status();
   busy=true;set('checking',{message:'',percent:0,manual:false});selected=null;manualFile=null;
   try{
-   const rel=await json(`https://api.github.com/repos/${repo}/releases/latest`);if(rel.draft||rel.prerelease||!/^v\d+\.\d+\.\d+$/.test(rel.tag_name))throw Error('Chưa có bản phát hành ổn định.');
+   const releases=releaseCandidates(await json(`https://api.github.com/repos/${repo}/releases?per_page=100`,12000000));
+   const rel=releases.find(r=>releaseHas(r,repo,os,arch,os==='mac'?'dmg':ext));
+   if(!rel)return set('current',{version:current,message:'Chưa có bản phát hành mới cho thiết bị này.'});
    const version=rel.tag_name.slice(1);lastCheck=Date.now();if(!newer(version,current))return set('current',{version,message:''});
    const base=baseURL(repo,version),idx=verifyIndex(await json(base+'update-index.json'),repo,version,config.updatePublicKey||'');
    const manual=os==='mac'&&(!config.macSigned||!idx.macSigned);const file=idx.files.find(f=>f.name===name(version,os,arch,manual?'dmg':ext));
-   if(!file)throw Error('Thiếu bộ cài phù hợp');selected={version,base,file,manual};
+   if(!file||!releaseHas(rel,repo,os,arch,manual?'dmg':ext))throw Error('Thiếu bộ cài phù hợp');selected={version,base,file,manual};
    if(!manual){
     const api=loadUpdater(),Ctor={exe:api.NsisUpdater,zip:api.MacUpdater,AppImage:api.AppImageUpdater,deb:api.DebUpdater}[ext];if(typeof Ctor!=='function')throw Error('Trình cập nhật không hỗ trợ định dạng này');
     // Lock feed to this release tag, not /latest, to avoid races during a new publication.
