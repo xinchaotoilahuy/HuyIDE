@@ -56,18 +56,46 @@ async function release(){
 const bindings=new WeakMap();
 function bindSettings(doc){if(bindings.has(doc))return;const group=doc.getElementById('desktopAppSettings'),button=doc.getElementById('desktopInstall'),select=doc.getElementById('desktopTarget'),status=doc.getElementById('desktopInstallStatus'),open=doc.getElementById('settingsOpen');if(!group||!button||!select||!status||!open)return;
  let device=null,rel=null,asset=null,loading=false,failed=false,errorMessage='';const native=location.protocol==='huyide:';group.hidden=false;
+ // Use the original settings card, typography, button and animation classes.
+ const style=doc.createElement('style');style.textContent=`
+ #maxSettings #desktopAppSettings[hidden]{display:none!important}
+ #maxSettings #desktopAppSettings .huyDesktopLine{display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0}
+ #maxSettings #desktopAppSettings .huyDesktopText{flex:1;min-width:0}
+ #maxSettings #desktopAppSettings h3{margin:0;line-height:1.4}
+ #maxSettings #desktopAppSettings .huyDesktopVersion{display:block;color:var(--muted);font-family:inherit;font-size:11px;line-height:1.45;margin-top:4px}
+ #maxSettings #desktopAppSettings .settingsBtns{margin:0;flex:0 0 auto;flex-wrap:nowrap;align-items:center}
+ #maxSettings #desktopAppSettings .settingsBtns button{margin:0;min-height:34px;white-space:nowrap;font-family:inherit}
+ #maxSettings #desktopAppSettings #desktopInstallStatus{margin:8px 0 0;font-family:inherit;font-size:11px;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+ #maxSettings #desktopAppSettings #desktopInstallStatus:empty{display:none}
+ #maxSettings #desktopAppSettings .huyDesktopProgress{display:block;width:100%;height:4px;margin-top:10px;border:0;border-radius:4px;overflow:hidden;appearance:none;background:var(--line);accent-color:var(--accent-solid)}
+ #maxSettings #desktopAppSettings .huyDesktopProgress[hidden]{display:none!important}
+ #maxSettings #desktopAppSettings .huyDesktopProgress::-webkit-progress-bar{background:var(--line);border-radius:4px}
+ #maxSettings #desktopAppSettings .huyDesktopProgress::-webkit-progress-value{background:var(--accent-solid);border-radius:4px}
+ #maxSettings #desktopAppSettings.huyDesktopNative .settingsGrid{display:none!important}
+ #maxSettings #desktopAppSettings .settingsGrid{margin-top:10px}
+ #maxSettings #desktopAppSettings .settingsGrid>label{padding:0;min-height:0;gap:10px}
+ #maxSettings #desktopAppSettings .settingsGrid>label>select{flex:1;max-width:none;min-width:0;width:auto}
+ @media(max-width:400px){#maxSettings #desktopAppSettings .huyDesktopLine{flex-wrap:wrap;gap:8px}}
+ `;doc.head.append(style);
+ const heading=group.querySelector('h3'),grid=group.querySelector('.settingsGrid'),actions=group.querySelector('.settingsBtns'),line=doc.createElement('div'),text=doc.createElement('div'),version=doc.createElement('span'),progress=doc.createElement('progress');
+ line.className='huyDesktopLine';text.className='huyDesktopText';version.className='huyDesktopVersion';version.setAttribute('aria-live','polite');progress.className='huyDesktopProgress';progress.max=100;progress.hidden=true;progress.setAttribute('aria-label','Tiến độ cập nhật');
+ group.prepend(line);line.append(text,actions);text.append(heading,version);group.append(grid,status,progress);version.textContent=native?'':'Tải đúng phiên bản cho thiết bị';
+ if(native&&!window.HuyNativeUpdate){group.classList.add('huyDesktopNative');heading.textContent='Cập nhật ứng dụng';button.disabled=true;button.textContent='Không khả dụng';status.textContent='Trình cập nhật chưa sẵn sàng.';bindings.set(doc,{refresh:()=>{}});return;}
  if(native&&window.HuyNativeUpdate){
   const api=window.HuyNativeUpdate;let last=null,timer=null,locked=false;
-  select.disabled=true;select.options[0].textContent='Phiên bản đã cài';
-  function show(s){last=s;select.options[0].textContent='HuyIDE '+s.current;button.disabled=locked||['checking','downloading','installing','unsupported'].includes(s.phase);button.textContent=({idle:'Kiểm tra cập nhật',checking:'Đang kiểm tra…',current:'Kiểm tra cập nhật',available:'Tải bản cập nhật',downloading:'Đang tải '+s.percent+'%',ready:s.manual?'Mở bộ cài':'Cài đặt và khởi động lại',installing:'Đang cài đặt…',error:'Thử lại',unsupported:'Không khả dụng'})[s.phase]||'Kiểm tra cập nhật';status.textContent=(s.phase==='current'?'Bạn đang dùng phiên bản mới nhất. ':s.version&&s.version!==s.current?'Phiên bản '+s.version+' · ':'')+(s.message||'');}
-  async function call(fn){if(locked)return;locked=true;button.disabled=true;try{show(await api[fn]());}catch{status.textContent='Không thể kết nối trình cập nhật.';}finally{locked=false;if(last)show(last);else button.disabled=false;}}
-  async function tick(){try{show(await api.status());}catch{}if(!doc.getElementById('desktopAppSettings')?.isConnected||!doc.defaultView||doc.defaultView.closed){clearInterval(timer);timer=null;}}
-  open.addEventListener('click',()=>{call('check');if(!timer)timer=setInterval(tick,1000);});button.addEventListener('click',()=>call(last?.phase==='available'?'download':last?.phase==='ready'?'install':'check'));bindings.set(doc,{refresh:()=>call('check')});tick();return;
+  group.classList.add('huyDesktopNative');select.disabled=true;heading.textContent='Cập nhật ứng dụng';
+  const blocked=['checking','downloading','verifying','installing','unsupported'];
+  function show(s){last=s;const inline=s.message?'':({current:'Mới nhất',available:'Có bản '+s.version,ready:'Bản '+s.version+' sẵn sàng'})[s.phase]||'';version.textContent='HuyIDE '+s.current+(inline?' · '+inline:'');button.disabled=locked||blocked.includes(s.phase);button.textContent=({idle:'Kiểm tra',checking:'Đang kiểm tra…',current:'Kiểm tra',available:'Cập nhật',downloading:'Đang tải…',verifying:'Xác minh…',ready:'Khởi động lại',installing:'Đang cập nhật…',error:'Thử lại',unsupported:'Không khả dụng'})[s.phase]||'Kiểm tra';
+   const descriptions={idle:'',checking:'',current:'',available:'',downloading:'Đang tải bản '+s.version+' · '+s.percent+'%',verifying:'Đang xác minh bản cập nhật.',ready:'',installing:'Đang lưu và áp dụng bản cập nhật.',error:'Không thể cập nhật.',unsupported:'Không hỗ trợ cập nhật.'};
+   status.textContent=s.message||descriptions[s.phase]||'';progress.hidden=s.phase!=='downloading';progress.value=Math.max(0,Math.min(100,Number(s.percent)||0));}
+  async function call(fn){if(locked)return;locked=true;button.disabled=true;try{let s=await api[fn]();show(s);if(fn==='check'&&s.phase==='available')show(await api.download());}catch{if(last)show({...last,phase:'error',message:'Không thể kết nối trình cập nhật.'});else status.textContent='Không thể kết nối trình cập nhật.';}finally{locked=false;if(last)show(last);else button.disabled=false;}}
+  async function tick(){try{show(await api.status());}catch{}if(!group.isConnected||!doc.defaultView||doc.defaultView.closed||!doc.getElementById('maxSettings')?.open){clearInterval(timer);timer=null;}}
+  open.addEventListener('click',()=>{call('check');if(!timer)timer=setInterval(tick,700);});button.addEventListener('click',()=>call(last?.phase==='available'?'download':last?.phase==='ready'?'install':'check'));bindings.set(doc,{refresh:()=>call('check')});tick();return;
  }
- function render(){asset=null;button.disabled=false;button.textContent=native?'Tải phiên bản mới':'Tải HuyIDE';if(loading){button.disabled=true;status.textContent='Đang kiểm tra bộ cài…';return;}if(failed){button.textContent='Thử lại';status.textContent=errorMessage||'Không kiểm tra được bộ cài. Thử lại.';return;}if(!device||!rel){button.disabled=true;return;}
+ function render(){asset=null;button.disabled=false;button.textContent='Tải HuyIDE';if(loading){button.disabled=true;status.textContent='Đang kiểm tra bộ cài…';return;}if(failed){button.textContent='Thử lại';status.textContent=errorMessage||'Không kiểm tra được bộ cài. Thử lại.';return;}if(!device||!rel){button.disabled=true;return;}
  const t=pickTarget(device,select.value);if(!t){button.disabled=true;status.textContent=device.mobile?'Thiết bị này không chạy ứng dụng máy tính. Có thể chọn bộ cài cho máy khác.':'Không xác định chắc chắn kiến trúc thiết bị. Chọn phiên bản phù hợp.';return;}
  const found=findPublished(rel.releases,rel.repo,t[0],t[1],t[2]);asset=found?.asset||null;if(!asset){button.disabled=true;status.textContent='Chưa phát hành bộ cài '+t[3]+'.';return;}
- button.textContent=(native?'Tải bản mới':'Tải HuyIDE')+' · '+t[0]+' '+t[1];const mb=Number(asset.size)/1048576;status.textContent=t[3]+' · '+found.tag+(Number.isFinite(mb)&&mb>0?' · '+Math.round(mb)+' MB':'');
+ button.textContent='Tải xuống';version.textContent=t[0]+' · '+t[1];const mb=Number(asset.size)/1048576;status.textContent=t[3]+' · '+found.tag+(Number.isFinite(mb)&&mb>0?' · '+Math.round(mb)+' MB':'');
  }
  async function refresh(){if(loading)return;loading=true;failed=false;render();try{device=await (devicePromise||(devicePromise=detect()));if(select.options.length===1){for(const t of targets){const o=doc.createElement('option');o.value=targetKey(t);o.textContent=t[3];select.append(o);}const auto=defaultTarget(device);select.options[0].textContent=auto?'Tự động · '+auto[0]+' '+auto[1]:'Tự động · Chưa xác định';}rel=await release();}catch(e){failed=true;errorMessage=e?.message||'Không kiểm tra được bộ cài.';}finally{loading=false;render();}}
  select.addEventListener('change',render);

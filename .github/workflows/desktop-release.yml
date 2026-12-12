@@ -189,7 +189,7 @@ jobs:
             node -e 'if(!require("./desktop/update-common.cjs").newer(process.argv[1],process.argv[2]))process.exit(1)' "$VERSION" "${prev#v}" || { echo "::error::Version is not newer than $prev; bump package.json base version."; exit 1; }
           done <<< "$latest"
           # Create as draft, upload all assets, only then expose it to users.
-          gh release create "$tag" installers/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HuyIDE $tag" --notes "Automatic desktop release from $GITHUB_SHA. Only successfully tested platform groups are included. Missing platforms retain their last verified release. Verify SHA256SUMS.txt; signed macOS updates require Developer ID, unsigned packages may show OS warnings." --draft
+          gh release create "$tag" installers/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HuyIDE $tag" --notes "Automatic desktop release from $GITHUB_SHA. Only successfully tested platform groups are included. Missing platforms retain their last verified release. Verify SHA256SUMS.txt; Updates apply inside the app; macOS signed updates use native verification, ad-hoc bundles use staged replacement and rollback. OS security policies and permissions still apply." --draft
           expected=$(find installers -maxdepth 1 -type f | wc -l | tr -d ' ')
           uploaded=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[] | select(.state == "uploaded")] | length')
           if [[ "$uploaded" != "$expected" ]]; then

@@ -24,6 +24,8 @@ if(nativeMac){
  const app=apps[0],stem=path.join(dist,`HuyIDE-${pkg.version}-mac-${arch}`);
  run('/usr/bin/codesign',['--verify','--deep','--strict',app]);
  run('/usr/bin/ditto',['-c','-k','--sequesterRsrc','--keepParent',app,stem+'.zip']);
+ // Exercise the real updater's staging and code-signature verification against the exact release ZIP.
+ require('./mac-update.cjs').prepareMac({exe:path.join(app,'Contents','MacOS','HuyIDE'),current:pkg.version,version:pkg.version,archive:stem+'.zip'}).then(plan=>{fs.rmSync(plan.stage,{recursive:true,force:true});console.log('Verified macOS in-app update staging.');}).catch(e=>{console.error('macOS update staging:',e);process.exitCode=1;});
  const staging=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'huyide-dmg-'));
  try{run('/usr/bin/ditto',[app,path.join(staging,'HuyIDE.app')]);fs.symlinkSync('/Applications',path.join(staging,'Applications'));run('/usr/bin/hdiutil',['create','-ov','-volname','HuyIDE','-srcfolder',staging,'-format','UDZO',stem+'.dmg']);run('/usr/bin/hdiutil',['verify',stem+'.dmg']);}finally{fs.rmSync(staging,{recursive:true,force:true});}
 }
