@@ -1,0 +1,6 @@
+/* Cache only the public static IDE shell. Never cache credentials, API requests or private workspaces. */
+'use strict';
+const VERSION='huyide-shell-v4.1', SCOPE=self.registration.scope, SHELL=new URL('index.html',SCOPE).href;
+self.addEventListener('install',event=>event.waitUntil((async()=>{const c=await caches.open(VERSION+':'+SCOPE);await c.add(new Request(SHELL,{cache:'reload',credentials:'omit'}));})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('huyide-shell-')&&k.endsWith(':'+SCOPE)&&k!==VERSION+':'+SCOPE)await caches.delete(k);await self.clients.claim();})()));
+self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET'||req.mode!=='navigate')return;const u=new URL(req.url);if(u.href!==SHELL&&u.href!==SCOPE)return;event.respondWith((async()=>{try{const r=await fetch(req);if(r.ok&&r.type==='basic'){const c=await caches.open(VERSION+':'+SCOPE);await c.put(SHELL,r.clone());}return r;}catch(e){const c=await caches.open(VERSION+':'+SCOPE);return await c.match(SHELL)||new Response('HuyIDE chưa được lưu ngoại tuyến.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});}})());});
