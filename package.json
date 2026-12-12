@@ -1,0 +1,69 @@
+{
+  "name": "huyide-desktop",
+  "version": "5.1.0",
+  "private": true,
+  "description": "HuyIDE local-first desktop IDE",
+  "author": "HuyIDE",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "prepare:desktop": "node desktop/prepare.cjs",
+    "start": "npm run prepare:desktop && electron .",
+    "test": "node desktop/run-tests.cjs",
+    "smoke": "npm run prepare:desktop && electron . --smoke-test",
+    "build:win": "npm run prepare:desktop && electron-builder --win --publish never",
+    "build:mac": "npm run prepare:desktop && electron-builder --mac --publish never",
+    "build:linux": "npm run prepare:desktop && electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.huyide.desktop",
+    "productName": "HuyIDE",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/main.cjs",
+      "desktop/security.cjs",
+      "desktop/icon.png",
+      "desktop/web/**",
+      "package.json"
+    ],
+    "artifactName": "HuyIDE-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "desktop/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "desktop/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "notarize": false,
+      "hardenedRuntime": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "icon": "desktop/icon.png",
+      "maintainer": "HuyIDE"
+    },
+    "publish": null
+  }
+}

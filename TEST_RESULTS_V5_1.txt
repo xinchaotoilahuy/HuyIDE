@@ -1,0 +1,19 @@
+
+> huyide-desktop@5.1.0 test
+> node desktop/run-tests.cjs
+
+PASS: setup/idempotence, OTP cooldown/expiry/attempts/replay, register, bcrypt12, username/email, session hashing/revoke, lockout, reset, cloud isolation/revision.
+PASS V3: verified row hints/TextFinder, BCrypt outside lock, patch/CAS, idempotent retry, history/restore, no-op save, revoke all, email retry, stale row hints after maintenance.
+PASS V4: project catalog, creation retry, namespace isolation, legacy default, operation fingerprint, scoped session listing and revocation.
+PASS V4: settings allowlist, CAS, and account isolation.
+PASS V4: separate backup, namespace isolation, stale backup CAS and restoration.
+PASS V4: isolated project storage and sync base; shared account preferences.
+PASS: local migration, async writes, account isolation, cross-tab CAS, failure journal, recovery, fallback.
+PASS V5.1: offline shell and download script, network-first update and no API/private query interception.
+PASS: desktop protocol allowlist, denied paths/external URLs, 8 release targets, asset validation, renderer isolation configuration.
+PASS V5.1: 12 platform/architecture cases, Linux package choice, existing settings markup and removed toolbar shortcut.
+PASS V5.1: simulated settings open, offline retry, auto-selected download, no fabricated links, manual override and cached release.
+
+PASS: node --check 19 inline scripts; desktop-downloads.js.
+BLOCKED: Chromium Playwright navigation ERR_BLOCKED_BY_ADMINISTRATOR; actual UI effects and installer download not verified.
+NOT RUN: Electron packaging, real GitHub release workflow, LIVE backend.
