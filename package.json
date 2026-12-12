@@ -1,6 +1,6 @@
 {
   "name": "huyide-desktop",
-  "version": "5.2.2",
+  "version": "5.2.3",
   "private": true,
   "description": "HuyIDE local-first desktop IDE",
   "author": "HuyIDE",
@@ -67,7 +67,7 @@
       ],
       "category": "Development",
       "icon": "desktop/icon.png",
-      "maintainer": "HuyIDE",
+      "maintainer": "HuyIDE <xinchaotoilahuy@users.noreply.github.com>",
       "executableName": "huyide-desktop"
     },
     "publish": null,

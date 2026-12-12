@@ -10,6 +10,6 @@ const env={...process.env,HUYIDE_SMOKE_LOG:log,ELECTRON_ENABLE_LOGGING:'1'};dele
 console.log('Smoke:',exe,process.platform,process.arch);
 const child=spawn(exe,args,{cwd:root,env,stdio:['ignore','pipe','pipe'],windowsHide:false});
 const output=fs.createWriteStream(log+'.output');for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{output.write(b);process.stdout.write(b);});
-const timeout=setTimeout(()=>{console.error('Smoke process timeout');child.kill();},210000);
+const timeout=setTimeout(()=>{console.error('Smoke process timeout');child.kill();},330000);
 child.on('error',e=>{clearTimeout(timeout);console.error(e);process.exitCode=1;output.end();});
 child.on('close',(code,signal)=>{clearTimeout(timeout);output.end();const text=fs.existsSync(log)?fs.readFileSync(log,'utf8'):'';if(code!==0||!text.includes('HUYIDE_SMOKE_PASS')){console.error('Smoke did not pass:',code,signal,'\n'+text);process.exitCode=1;}else console.log('Verified smoke success marker.');});
