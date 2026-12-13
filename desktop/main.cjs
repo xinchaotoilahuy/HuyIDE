@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Menu,protocol,session,shell,dialog,ipcMain,net}=require('electron');
+const {app,BrowserWindow,Menu,protocol,session,shell,dialog,ipcMain,net,safeStorage}=require('electron');
 const fs=require('node:fs/promises');const disk=require('node:fs');const {Readable}=require('node:stream');const path=require('node:path');const os=require('node:os');
 const {ENTRY,localFile,trustedOrigin,externalAllowed,frameAllowed}=require('./security.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'huyide',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,codeCache:true}}]);
@@ -15,7 +15,18 @@ let win=null, closing=false, approved=false, quitting=false,lastExternal=0, upda
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function deadline(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout')),ms)})]).finally(()=>clearTimeout(timer));}
 function openExternal(url){if(!externalAllowed(url)||Date.now()-lastExternal<1000)return;lastExternal=Date.now();shell.openExternal(url).catch(()=>{});}
+// Only the local main portal can request encryption/decryption of a valid scoped session.
+// Never fall back to Electron's Linux basic_text backend (no real encryption).
+function rememberAvailable(){try{return safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||safeStorage.getSelectedStorageBackend()!=='basic_text');}catch{return false;}}
+function rememberScope(scope,uid){return typeof scope==='string'&&scope.length<512&&/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(scope)&&typeof uid==='string'&&/^u_[a-f0-9]{32}$/.test(uid);}
+function rememberValue(value){return !!value&&typeof value.token==='string'&&/^t_[a-f0-9]{64}$/.test(value.token)&&Number.isSafeInteger(value.expires)&&value.expires>Date.now();}
+function registerRememberIPC(){
+ const allowed=e=>!!win&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame&&e.senderFrame.url===ENTRY;
+ ipcMain.handle('huyide:remember:seal',(e,scope,uid,value)=>{if(!allowed(e)||!rememberScope(scope,uid)||!rememberValue(value))throw Error('Denied');if(!rememberAvailable())return null;try{return safeStorage.encryptString(JSON.stringify({version:1,scope,uid,token:value.token,expires:value.expires})).toString('base64');}catch{return null;}});
+ ipcMain.handle('huyide:remember:open',(e,scope,uid,cipher)=>{if(!allowed(e)||!rememberScope(scope,uid)||typeof cipher!=='string'||cipher.length>4096||!/^[A-Za-z0-9+/]+={0,2}$/.test(cipher))throw Error('Denied');if(!rememberAvailable())return null;try{const value=JSON.parse(safeStorage.decryptString(Buffer.from(cipher,'base64')));if(value.version!==1||value.scope!==scope||value.uid!==uid||!rememberValue(value))return null;return {token:value.token,expires:value.expires};}catch{return null;}});
+}
 async function setup(){
+  registerRememberIPC();
   const ses=session.defaultSession;
   if(packagedSmoke)ses.webRequest.onBeforeRequest({urls:["http://*/*","https://*/*"]},(_details,callback)=>callback({cancel:true}));
   ses.protocol.handle('huyide',async req=>{const f=localFile(req.url,req.method);if(!f)return new Response('Not found',{status:404});try{const file=path.join(__dirname,'web',f.name),stat=await fs.stat(file);if(!stat.isFile())throw Error('Not a file');const headers={'Content-Type':f.mime,'Content-Length':String(stat.size),'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cache-Control':'no-store'};return new Response(f.name.endsWith('.jar')?Readable.toWeb(disk.createReadStream(file)):await fs.readFile(file),{headers});}catch(e){if(smoke)trace('Resource error: '+f.name+' '+e.message);return new Response('Missing bundled resource',{status:404});}});
